@@ -31,13 +31,11 @@
     var ctx = canvas.getContext('2d');
     var desenhando = false;
 
-    // Variáveis para detectar toque rápido ou sublinhado
-    var inicioX = 0;
-    var inicioY = 0;
+    var inicioX = 0, inicioY = 0;
     var minX = 0, maxX = 0, minY = 0, maxY = 0;
     var tempoInicio = 0;
+    var ultimoMovimento = 0; // Marca a última vez que o dedo se mexeu
 
-    // Lista onde ficam salvas as áreas clicáveis
     var links = [];
 
     function ajustarTela() {
@@ -62,13 +60,15 @@
     function iniciarDesenho(e) {
       e.preventDefault();
       var pos = obterPosicao(e);
+      var agora = new Date().getTime();
       
       desenhando = true;
       inicioX = pos.x;
       inicioY = pos.y;
       minX = maxX = pos.x;
       minY = maxY = pos.y;
-      tempoInicio = new Date().getTime();
+      tempoInicio = agora;
+      ultimoMovimento = agora;
 
       ctx.beginPath();
       ctx.moveTo(pos.x, pos.y);
@@ -81,7 +81,11 @@
       e.preventDefault();
       var pos = obterPosicao(e);
 
-      // Atualiza os limites do traço atual
+      // Só atualiza o tempo de movimento se o dedo realmente deslocou (evita micro-tremores)
+      if (Math.abs(pos.x - inicioX) > 3 || Math.abs(pos.y - inicioY) > 3) {
+        ultimoMovimento = new Date().getTime();
+      }
+
       if (pos.x < minX) minX = pos.x;
       if (pos.x > maxX) maxX = pos.x;
       if (pos.y < minY) minY = pos.y;
@@ -97,38 +101,40 @@
       desenhando = false;
       ctx.closePath();
 
+      var agora = new Date().getTime();
       var largura = maxX - minX;
       var altura = maxY - minY;
-      var duracao = new Date().getTime() - tempoInicio;
+      var duracaoTotal = agora - tempoInicio;
+      var tempoParadoNoFinal = agora - ultimoMovimento;
 
-      // 1. SE FOR UM TOQUE RÁPIDO (quase sem mover o dedo): Verifica se clicou em um link
-      if (largura < 10 && altura < 10 && duracao < 400) {
+      // 1. TOQUE RÁPIDO: Abre o link/alerta se clicar na área salva
+      if (largura < 10 && altura < 10 && duracaoTotal < 400) {
         verificarClique(inicioX, inicioY);
         return;
       }
 
-      // 2. SE FOR UM SUBLINHADO (traço longo na horizontal e bem reto na vertical)
-      if (largura > 80 && altura < 25) {
+      // 2. SUBLINHADO INTENCIONAL: 
+      // Precisa ser horizontal (largura > 70), reto (altura < 25) 
+      // E você precisa segurar o dedo parado por 450ms no final do traço
+      if (largura > 70 && altura < 25 && tempoParadoNoFinal >= 450) {
         criarLink(minX, maxX, minY, maxY);
       }
     }
 
     function criarLink(x1, x2, y1, y2) {
-      // Pequeno atraso para o Kindle terminar de renderizar o traço na tela
       setTimeout(function() {
-        var acao = prompt("Sublinhado detectado!\nDigite uma mensagem para alerta OU um link (ex: https://google.com):");
+        var acao = prompt("Criar Link/Alerta:\nDigite a mensagem ou URL (ex: https://google.com):");
         
         if (acao !== null && acao.trim() !== "") {
-          // Cria uma área clicável que pega o sublinhado e um pouco acima dele (onde estaria o desenho/palavra)
           links.push({
             xMin: x1 - 10,
             xMax: x2 + 10,
-            yMin: y1 - 60, // Cobre a área acima do sublinhado
-            yMax: y2 + 20, // Margem de erro abaixo do sublinhado
+            yMin: y1 - 60,
+            yMax: y2 + 20,
             destino: acao.trim()
           });
 
-          // Desenha uma segunda linha bem fina abaixo para indicar visualmente que virou um link
+          // Linha dupla fina para confirmar que o link foi ativado
           ctx.save();
           ctx.lineWidth = 1;
           ctx.beginPath();
@@ -137,14 +143,13 @@
           ctx.stroke();
           ctx.restore();
         }
-      }, 150);
+      }, 100);
     }
 
     function verificarClique(x, y) {
       for (var i = 0; i < links.length; i++) {
         var link = links[i];
         if (x >= link.xMin && x <= link.xMax && y >= link.yMin && y <= link.yMax) {
-          // Verifica se começa com http:// ou https:// ou www.
           if (link.destino.indexOf("http://") === 0 || link.destino.indexOf("https://") === 0) {
             window.location.href = link.destino;
           } else if (link.destino.indexOf("www.") === 0) {
@@ -157,12 +162,10 @@
       }
     }
 
-    // Eventos de toque
     canvas.addEventListener('touchstart', iniciarDesenho, false);
     canvas.addEventListener('touchmove', desenhar, false);
     canvas.addEventListener('touchend', pararDesenho, false);
 
-    // Eventos de mouse
     canvas.addEventListener('mousedown', iniciarDesenho, false);
     canvas.addEventListener('mousemove', desenhar, false);
     canvas.addEventListener('mouseup', pararDesenho, false);
