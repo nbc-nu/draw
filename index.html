@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Kindle Draw + Links</title>
+  <title>Kindle Draw</title>
   <style>
     * {
       margin: 0;
@@ -34,27 +34,35 @@
     var inicioX = 0, inicioY = 0;
     var minX = 0, maxX = 0, minY = 0, maxY = 0;
     var tempoInicio = 0;
-    var ultimoMovimento = 0; // Marca a última vez que o dedo se mexeu
+    var ultimoMovimento = 0;
+    var ultimoPontoX = 0, ultimoPontoY = 0;
 
+    // Arrays que guardam o estado para salvar na URL
+    var tracos = [];
+    var tracoAtual = [];
     var links = [];
 
-    function ajustarTela() {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
+    function configurarEstilo() {
       ctx.strokeStyle = '#000000';
       ctx.lineWidth = 4;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
     }
 
-    ajustarTela();
+    function ajustarTela() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      configurarEstilo();
+      redesenharTudo();
+    }
+
     window.addEventListener('resize', ajustarTela);
 
     function obterPosicao(e) {
       if (e.touches && e.touches.length > 0) {
-        return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        return { x: Math.round(e.touches[0].clientX), y: Math.round(e.touches[0].clientY) };
       }
-      return { x: e.clientX, y: e.clientY };
+      return { x: Math.round(e.clientX), y: Math.round(e.clientY) };
     }
 
     function iniciarDesenho(e) {
@@ -63,12 +71,14 @@
       var agora = new Date().getTime();
       
       desenhando = true;
-      inicioX = pos.x;
-      inicioY = pos.y;
+      inicioX = ultimoPontoX = pos.x;
+      inicioY = ultimoPontoY = pos.y;
       minX = maxX = pos.x;
       minY = maxY = pos.y;
       tempoInicio = agora;
       ultimoMovimento = agora;
+
+      tracoAtual = [pos.x, pos.y];
 
       ctx.beginPath();
       ctx.moveTo(pos.x, pos.y);
@@ -81,18 +91,22 @@
       e.preventDefault();
       var pos = obterPosicao(e);
 
-      // Só atualiza o tempo de movimento se o dedo realmente deslocou (evita micro-tremores)
-      if (Math.abs(pos.x - inicioX) > 3 || Math.abs(pos.y - inicioY) > 3) {
+      // Só registra ponto se moveu pelo menos 3 pixels (economiza muito espaço na URL)
+      if (Math.abs(pos.x - ultimoPontoX) >= 3 || Math.abs(pos.y - ultimoPontoY) >= 3) {
         ultimoMovimento = new Date().getTime();
+        ultimoPontoX = pos.x;
+        ultimoPontoY = pos.y;
+
+        if (pos.x < minX) minX = pos.x;
+        if (pos.x > maxX) maxX = pos.x;
+        if (pos.y < minY) minY = pos.y;
+        if (pos.y > maxY) maxY = pos.y;
+
+        tracoAtual.push(pos.x, pos.y);
+
+        ctx.lineTo(pos.x, pos.y);
+        ctx.stroke();
       }
-
-      if (pos.x < minX) minX = pos.x;
-      if (pos.x > maxX) maxX = pos.x;
-      if (pos.y < minY) minY = pos.y;
-      if (pos.y > maxY) maxY = pos.y;
-
-      ctx.lineTo(pos.x, pos.y);
-      ctx.stroke();
     }
 
     function pararDesenho(e) {
@@ -107,15 +121,17 @@
       var duracaoTotal = agora - tempoInicio;
       var tempoParadoNoFinal = agora - ultimoMovimento;
 
-      // 1. TOQUE RÁPIDO: Abre o link/alerta se clicar na área salva
+      // 1. TOQUE RÁPIDO: Verifica se clicou em um link
       if (largura < 10 && altura < 10 && duracaoTotal < 400) {
         verificarClique(inicioX, inicioY);
         return;
       }
 
-      // 2. SUBLINHADO INTENCIONAL: 
-      // Precisa ser horizontal (largura > 70), reto (altura < 25) 
-      // E você precisa segurar o dedo parado por 450ms no final do traço
+      // Salva o traço feito e atualiza a URL
+      tracos.push(tracoAtual);
+      salvarNaURL();
+
+      // 2. SUBLINHADO INTENCIONAL (segurando 450ms no final)
       if (largura > 70 && altura < 25 && tempoParadoNoFinal >= 450) {
         criarLink(minX, maxX, minY, maxY);
       }
@@ -127,40 +143,137 @@
         
         if (acao !== null && acao.trim() !== "") {
           links.push({
-            xMin: x1 - 10,
-            xMax: x2 + 10,
-            yMin: y1 - 60,
-            yMax: y2 + 20,
-            destino: acao.trim()
+            x1: x1,
+            x2: x2,
+            y1: y1,
+            y2: y2,
+            d: acao.trim()
           });
 
-          // Linha dupla fina para confirmar que o link foi ativado
-          ctx.save();
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(x1, y2 + 5);
-          ctx.lineTo(x2, y2 + 5);
-          ctx.stroke();
-          ctx.restore();
+          desenharMarcaLink(x1, x2, y2);
+          salvarNaURL();
         }
       }, 100);
+    }
+
+    function desenharMarcaLink(x1, x2, y2) {
+      ctx.save();
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x1, y2 + 5);
+      ctx.lineTo(x2, y2 + 5);
+      ctx.stroke();
+      ctx.restore();
     }
 
     function verificarClique(x, y) {
       for (var i = 0; i < links.length; i++) {
         var link = links[i];
-        if (x >= link.xMin && x <= link.xMax && y >= link.yMin && y <= link.yMax) {
-          if (link.destino.indexOf("http://") === 0 || link.destino.indexOf("https://") === 0) {
-            window.location.href = link.destino;
-          } else if (link.destino.indexOf("www.") === 0) {
-            window.location.href = "https://" + link.destino;
+        if (x >= (link.x1 - 10) && x <= (link.x2 + 10) && y >= (link.y1 - 60) && y <= (link.y2 + 20)) {
+          if (link.d.indexOf("http://") === 0 || link.d.indexOf("https://") === 0) {
+            window.location.href = link.d;
+          } else if (link.d.indexOf("www.") === 0) {
+            window.location.href = "https://" + link.d;
           } else {
-            alert(link.destino);
+            alert(link.d);
           }
           break;
         }
       }
     }
+
+    // Compacta os traços e links e joga no final da URL (#)
+    function salvarNaURL() {
+      var strTracos = [];
+      for (var i = 0; i < tracos.length; i++) {
+        strTracos.push(tracos[i].join(','));
+      }
+
+      var strLinks = [];
+      for (var j = 0; j < links.length; j++) {
+        var l = links[j];
+        strLinks.push(l.x1 + ',' + l.x2 + ',' + l.y1 + ',' + l.y2 + ',' + encodeURIComponent(l.d));
+      }
+
+      var hashFinal = "#t=" + strTracos.join(';') + "&l=" + strLinks.join(';');
+      
+      // Atualiza a barra de endereço silenciosamente sem recarregar a página
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState(null, null, hashFinal);
+      } else {
+        window.location.hash = hashFinal;
+      }
+    }
+
+    // Lê os parâmetros da URL ao abrir ou recarregar
+    function carregarDaURL() {
+      var hash = window.location.hash;
+      if (!hash || hash.length < 3) return;
+
+      var partes = hash.substring(1).split('&');
+      for (var i = 0; i < partes.length; i++) {
+        var par = partes[i].split('=');
+        
+        if (par[0] === 't' && par[1]) {
+          var listaTracos = par[1].split(';');
+          for (var j = 0; j < listaTracos.length; j++) {
+            if (!listaTracos[j]) continue;
+            var coords = listaTracos[j].split(',');
+            var pontos = [];
+            for (var k = 0; k < coords.length; k++) {
+              pontos.push(parseInt(coords[k], 10));
+            }
+            tracos.push(pontos);
+          }
+        }
+
+        if (par[0] === 'l' && par[1]) {
+          var listaLinks = par[1].split(';');
+          for (var m = 0; m < listaLinks.length; m++) {
+            if (!listaLinks[m]) continue;
+            var dados = listaLinks[m].split(',');
+            if (dados.length >= 5) {
+              links.push({
+                x1: parseInt(dados[0], 10),
+                x2: parseInt(dados[1], 10),
+                y1: parseInt(dados[2], 10),
+                y2: parseInt(dados[3], 10),
+                d: decodeURIComponent(dados[4])
+              });
+            }
+          }
+        }
+      }
+    }
+
+    function redesenharTudo() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      configurarEstilo();
+
+      for (var i = 0; i < tracos.length; i++) {
+        var t = tracos[i];
+        if (t.length < 2) continue;
+        ctx.beginPath();
+        ctx.moveTo(t[0], t[1]);
+        if (t.length === 2) {
+          ctx.lineTo(t[0], t[1]);
+        } else {
+          for (var j = 2; j < t.length; j += 2) {
+            ctx.lineTo(t[j], t[j + 1]);
+          }
+        }
+        ctx.stroke();
+        ctx.closePath();
+      }
+
+      for (var k = 0; k < links.length; k++) {
+        desenharMarcaLink(links[k].x1, links[k].x2, links[k].y2);
+      }
+    }
+
+    // Inicializa carregando dados da URL antes de desenhar a tela
+    carregarDaURL();
+    ajustarTela();
 
     canvas.addEventListener('touchstart', iniciarDesenho, false);
     canvas.addEventListener('touchmove', desenhar, false);
