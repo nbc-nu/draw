@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Kindle Draw</title>
+  <title>Kindle Draw + Texto e Links</title>
   <style>
     * {
       margin: 0;
@@ -37,16 +37,24 @@
     var ultimoMovimento = 0;
     var ultimoPontoX = 0, ultimoPontoY = 0;
 
-    // Arrays que guardam o estado para salvar na URL
+    // Variáveis para toque simples vs toque duplo
+    var timerToque = null;
+    var ultimoToqueTempo = 0;
+    var ultimoToqueX = 0, ultimoToqueY = 0;
+
+    // Arrays de estado (salvos na URL)
     var tracos = [];
     var tracoAtual = [];
     var links = [];
+    var textos = [];
 
     function configurarEstilo() {
       ctx.strokeStyle = '#000000';
+      ctx.fillStyle = '#000000';
       ctx.lineWidth = 4;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
+      ctx.font = 'bold 20px sans-serif';
     }
 
     function ajustarTela() {
@@ -91,7 +99,6 @@
       e.preventDefault();
       var pos = obterPosicao(e);
 
-      // Só registra ponto se moveu pelo menos 3 pixels (economiza muito espaço na URL)
       if (Math.abs(pos.x - ultimoPontoX) >= 3 || Math.abs(pos.y - ultimoPontoY) >= 3) {
         ultimoMovimento = new Date().getTime();
         ultimoPontoX = pos.x;
@@ -121,20 +128,63 @@
       var duracaoTotal = agora - tempoInicio;
       var tempoParadoNoFinal = agora - ultimoMovimento;
 
-      // 1. TOQUE RÁPIDO: Verifica se clicou em um link
+      // 1. TOQUE SEM ARRASTAR (Ponto)
       if (largura < 10 && altura < 10 && duracaoTotal < 400) {
-        verificarClique(inicioX, inicioY);
+        redesenharTudo();
+
+        // Verifica se é TOQUE DUPLO
+        if ((agora - ultimoToqueTempo) < 400 && Math.abs(inicioX - ultimoToqueX) < 30 && Math.abs(inicioY - ultimoToqueY) < 30) {
+          clearTimeout(timerToque);
+          ultimoToqueTempo = 0;
+          adicionarTexto(inicioX, inicioY);
+          return;
+        }
+
+        // Registra primeiro toque e aguarda
+        ultimoToqueTempo = agora;
+        ultimoToqueX = inicioX;
+        ultimoToqueY = inicioY;
+
+        timerToque = setTimeout(function() {
+          verificarClique(inicioX, inicioY);
+        }, 350);
         return;
       }
 
-      // Salva o traço feito e atualiza a URL
+      // 2. TRAÇO NORMAL
       tracos.push(tracoAtual);
       salvarNaURL();
 
-      // 2. SUBLINHADO INTENCIONAL (segurando 450ms no final)
+      // 3. SUBLINHADO INTENCIONAL (segurando 450ms no final)
       if (largura > 70 && altura < 25 && tempoParadoNoFinal >= 450) {
         criarLink(minX, maxX, minY, maxY);
       }
+    }
+
+    function adicionarTexto(x, y) {
+      setTimeout(function() {
+        var conteudo = prompt("Digite o texto para adicionar na tela:");
+        if (conteudo !== null && conteudo.trim() !== "") {
+          var txt = conteudo.trim();
+          
+          var destino = prompt("Opcional: Digite um alerta ou link (ex: https://google.com) para este texto, ou deixe vazio:");
+          var linkFinal = (destino !== null && destino.trim() !== "") ? destino.trim() : "";
+
+          configurarEstilo();
+          var larguraTexto = Math.round(ctx.measureText(txt).width);
+
+          textos.push({
+            x: x,
+            y: y,
+            t: txt,
+            w: larguraTexto,
+            d: linkFinal
+          });
+
+          redesenharTudo();
+          salvarNaURL();
+        }
+      }, 100);
     }
 
     function criarLink(x1, x2, y1, y2) {
@@ -150,39 +200,40 @@
             d: acao.trim()
           });
 
-          desenharMarcaLink(x1, x2, y2);
+          redesenharTudo();
           salvarNaURL();
         }
       }, 100);
     }
 
-    function desenharMarcaLink(x1, x2, y2) {
-      ctx.save();
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(x1, y2 + 5);
-      ctx.lineTo(x2, y2 + 5);
-      ctx.stroke();
-      ctx.restore();
+    function executarAcaoLink(destino) {
+      if (destino.indexOf("http://") === 0 || destino.indexOf("https://") === 0) {
+        window.location.href = destino;
+      } else if (destino.indexOf("www.") === 0) {
+        window.location.href = "https://" + destino;
+      } else {
+        alert(destino);
+      }
     }
 
     function verificarClique(x, y) {
-      for (var i = 0; i < links.length; i++) {
-        var link = links[i];
+      for (var i = 0; i < textos.length; i++) {
+        var item = textos[i];
+        if (item.d !== "" && x >= (item.x - 10) && x <= (item.x + item.w + 10) && y >= (item.y - 25) && y <= (item.y + 15)) {
+          executarAcaoLink(item.d);
+          return;
+        }
+      }
+
+      for (var j = 0; j < links.length; j++) {
+        var link = links[j];
         if (x >= (link.x1 - 10) && x <= (link.x2 + 10) && y >= (link.y1 - 60) && y <= (link.y2 + 20)) {
-          if (link.d.indexOf("http://") === 0 || link.d.indexOf("https://") === 0) {
-            window.location.href = link.d;
-          } else if (link.d.indexOf("www.") === 0) {
-            window.location.href = "https://" + link.d;
-          } else {
-            alert(link.d);
-          }
-          break;
+          executarAcaoLink(link.d);
+          return;
         }
       }
     }
 
-    // Compacta os traços e links e joga no final da URL (#)
     function salvarNaURL() {
       var strTracos = [];
       for (var i = 0; i < tracos.length; i++) {
@@ -195,9 +246,14 @@
         strLinks.push(l.x1 + ',' + l.x2 + ',' + l.y1 + ',' + l.y2 + ',' + encodeURIComponent(l.d));
       }
 
-      var hashFinal = "#t=" + strTracos.join(';') + "&l=" + strLinks.join(';');
+      var strTextos = [];
+      for (var k = 0; k < textos.length; k++) {
+        var tx = textos[k];
+        strTextos.push(tx.x + ',' + tx.y + ',' + tx.w + ',' + encodeURIComponent(tx.t) + ',' + encodeURIComponent(tx.d));
+      }
+
+      var hashFinal = "#t=" + strTracos.join(';') + "&l=" + strLinks.join(';') + "&x=" + strTextos.join(';');
       
-      // Atualiza a barra de endereço silenciosamente sem recarregar a página
       if (window.history && window.history.replaceState) {
         window.history.replaceState(null, null, hashFinal);
       } else {
@@ -205,7 +261,6 @@
       }
     }
 
-    // Lê os parâmetros da URL ao abrir ou recarregar
     function carregarDaURL() {
       var hash = window.location.hash;
       if (!hash || hash.length < 3) return;
@@ -243,6 +298,23 @@
             }
           }
         }
+
+        if (par[0] === 'x' && par[1]) {
+          var listaTextos = par[1].split(';');
+          for (var n = 0; n < listaTextos.length; n++) {
+            if (!listaTextos[n]) continue;
+            var dadosTxt = listaTextos[n].split(',');
+            if (dadosTxt.length >= 5) {
+              textos.push({
+                x: parseInt(dadosTxt[0], 10),
+                y: parseInt(dadosTxt[1], 10),
+                w: parseInt(dadosTxt[2], 10),
+                t: decodeURIComponent(dadosTxt[3]),
+                d: decodeURIComponent(dadosTxt[4])
+              });
+            }
+          }
+        }
       }
     }
 
@@ -250,6 +322,7 @@
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       configurarEstilo();
 
+      // 1. Desenha todos os traços
       for (var i = 0; i < tracos.length; i++) {
         var t = tracos[i];
         if (t.length < 2) continue;
@@ -266,12 +339,39 @@
         ctx.closePath();
       }
 
+      // 2. Desenha marcas de sublinhado
       for (var k = 0; k < links.length; k++) {
-        desenharMarcaLink(links[k].x1, links[k].x2, links[k].y2);
+        ctx.save();
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+      // 2. Desenha marcas de sublinhado
+      for (var k = 0; k < links.length; k++) {
+        ctx.save();
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(links[k].x1, links[k].y2 + 5);
+        ctx.lineTo(links[k].x2, links[k].y2 + 5);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 3. Desenha os textos (e sublinha se o próprio texto for um link)
+      for (var m = 0; m < textos.length; m++) {
+        var tx = textos[m];
+        ctx.fillText(tx.t, tx.x, tx.y);
+
+        if (tx.d !== "") {
+          ctx.save();
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(tx.x, tx.y + 4);
+          ctx.lineTo(tx.x + tx.w, tx.y + 4);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
     }
 
-    // Inicializa carregando dados da URL antes de desenhar a tela
     carregarDaURL();
     ajustarTela();
 
