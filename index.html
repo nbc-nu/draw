@@ -3,52 +3,30 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Kindle Draw + Texto e Links</title>
+  <title>Kindle Draw</title>
   <style>
-    * {
-      margin: 0;
-      padding: 0;
-      box-sizing: border-box;
-    }
-    html, body {
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      background-color: #ffffff;
-    }
-    canvas {
-      display: block;
-      touch-action: none;
-    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #fff; }
+    canvas { display: block; cursor: crosshair; }
   </style>
 </head>
 <body>
-
   <canvas id="tela"></canvas>
-
   <script>
     var canvas = document.getElementById('tela');
     var ctx = canvas.getContext('2d');
     var desenhando = false;
 
-    var inicioX = 0, inicioY = 0;
-    var minX = 0, maxX = 0, minY = 0, maxY = 0;
-    var tempoInicio = 0;
-    var ultimoMovimento = 0;
-    var ultimoPontoX = 0, ultimoPontoY = 0;
+    var iniX = 0, iniY = 0, minX = 0, maxX = 0, minY = 0, maxY = 0;
+    var tInicio = 0, tMov = 0, ultX = 0, ultY = 0;
+    var ultToqueT = 0, ultToqueX = 0, ultToqueY = 0;
 
-    // Variáveis para toque simples vs toque duplo
-    var timerToque = null;
-    var ultimoToqueTempo = 0;
-    var ultimoToqueX = 0, ultimoToqueY = 0;
-
-    // Arrays de estado (salvos na URL)
     var tracos = [];
     var tracoAtual = [];
     var links = [];
     var textos = [];
 
-    function configurarEstilo() {
+    function estilo() {
       ctx.strokeStyle = '#000000';
       ctx.fillStyle = '#000000';
       ctx.lineWidth = 4;
@@ -57,294 +35,208 @@
       ctx.font = 'bold 20px sans-serif';
     }
 
-    function ajustarTela() {
+    function ajustar() {
       canvas.width = window.innerWidth;
       canvas.height = window.innerHeight;
-      configurarEstilo();
-      redesenharTudo();
+      estilo();
+      redesenhar();
     }
 
-    window.addEventListener('resize', ajustarTela);
-
-    function obterPosicao(e) {
+    function pos(e) {
       if (e.touches && e.touches.length > 0) {
         return { x: Math.round(e.touches[0].clientX), y: Math.round(e.touches[0].clientY) };
       }
       return { x: Math.round(e.clientX), y: Math.round(e.clientY) };
     }
 
-    function iniciarDesenho(e) {
-      e.preventDefault();
-      var pos = obterPosicao(e);
+    function inicio(e) {
+      if (e.type === 'touchstart') e.preventDefault();
+      var p = pos(e);
       var agora = new Date().getTime();
-      
       desenhando = true;
-      inicioX = ultimoPontoX = pos.x;
-      inicioY = ultimoPontoY = pos.y;
-      minX = maxX = pos.x;
-      minY = maxY = pos.y;
-      tempoInicio = agora;
-      ultimoMovimento = agora;
-
-      tracoAtual = [pos.x, pos.y];
+      iniX = ultX = minX = maxX = p.x;
+      iniY = ultY = minY = maxY = p.y;
+      tInicio = tMov = agora;
+      tracoAtual = [p.x, p.y];
 
       ctx.beginPath();
-      ctx.moveTo(pos.x, pos.y);
-      ctx.lineTo(pos.x, pos.y);
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x, p.y);
       ctx.stroke();
     }
 
-    function desenhar(e) {
+    function mover(e) {
       if (!desenhando) return;
-      e.preventDefault();
-      var pos = obterPosicao(e);
+      if (e.type === 'touchmove') e.preventDefault();
+      var p = pos(e);
 
-      if (Math.abs(pos.x - ultimoPontoX) >= 3 || Math.abs(pos.y - ultimoPontoY) >= 3) {
-        ultimoMovimento = new Date().getTime();
-        ultimoPontoX = pos.x;
-        ultimoPontoY = pos.y;
+      if (Math.abs(p.x - ultX) >= 2 || Math.abs(p.y - ultY) >= 2) {
+        tMov = new Date().getTime();
+        ultX = p.x;
+        ultY = p.y;
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
 
-        if (pos.x < minX) minX = pos.x;
-        if (pos.x > maxX) maxX = pos.x;
-        if (pos.y < minY) minY = pos.y;
-        if (pos.y > maxY) maxY = pos.y;
-
-        tracoAtual.push(pos.x, pos.y);
-
-        ctx.lineTo(pos.x, pos.y);
+        tracoAtual.push(p.x, p.y);
+        ctx.lineTo(p.x, p.y);
         ctx.stroke();
       }
     }
 
-    function pararDesenho(e) {
+    function fim(e) {
       if (!desenhando) return;
-      e.preventDefault();
       desenhando = false;
       ctx.closePath();
 
       var agora = new Date().getTime();
-      var largura = maxX - minX;
-      var altura = maxY - minY;
-      var duracaoTotal = agora - tempoInicio;
-      var tempoParadoNoFinal = agora - ultimoMovimento;
+      var larg = maxX - minX;
+      var alt = maxY - minY;
+      var dur = agora - tInicio;
+      var parado = agora - tMov;
 
-      // 1. TOQUE SEM ARRASTAR (Ponto)
-      if (largura < 10 && altura < 10 && duracaoTotal < 400) {
-        redesenharTudo();
+      // Clique / Toque sem arrastar
+      if (larg < 10 && alt < 10 && dur < 500) {
+        redesenhar();
 
-        // Verifica se é TOQUE DUPLO
-        if ((agora - ultimoToqueTempo) < 400 && Math.abs(inicioX - ultimoToqueX) < 30 && Math.abs(inicioY - ultimoToqueY) < 30) {
-          clearTimeout(timerToque);
-          ultimoToqueTempo = 0;
-          adicionarTexto(inicioX, inicioY);
-          return;
+        // Duplo toque (para tela touch do Kindle)
+        if (e.type === 'touchend') {
+          if ((agora - ultToqueT) < 800 && Math.abs(iniX - ultToqueX) < 50 && Math.abs(iniY - ultToqueY) < 50) {
+            ultToqueT = 0;
+            novoTexto(iniX, iniY);
+            return;
+          }
+          ultToqueT = agora;
+          ultToqueX = iniX;
+          ultToqueY = iniY;
         }
 
-        // Registra primeiro toque e aguarda
-        ultimoToqueTempo = agora;
-        ultimoToqueX = inicioX;
-        ultimoToqueY = inicioY;
-
-        timerToque = setTimeout(function() {
-          verificarClique(inicioX, inicioY);
-        }, 350);
+        checarClique(iniX, iniY);
         return;
       }
 
-      // 2. TRAÇO NORMAL
       tracos.push(tracoAtual);
-      salvarNaURL();
+      salvarURL();
 
-      // 3. SUBLINHADO INTENCIONAL (segurando 450ms no final)
-      if (largura > 70 && altura < 25 && tempoParadoNoFinal >= 450) {
-        criarLink(minX, maxX, minY, maxY);
+      // Sublinhado segurando 450ms no final antes de soltar
+      if (larg > 70 && alt < 25 && parado >= 450) {
+        novoLink(minX, maxX, minY, maxY);
       }
     }
 
-    function adicionarTexto(x, y) {
-      setTimeout(function() {
-        var conteudo = prompt("Digite o texto para adicionar na tela:");
-        if (conteudo !== null && conteudo.trim() !== "") {
-          var txt = conteudo.trim();
-          
-          var destino = prompt("Opcional: Digite um alerta ou link (ex: https://google.com) para este texto, ou deixe vazio:");
-          var linkFinal = (destino !== null && destino.trim() !== "") ? destino.trim() : "";
-
-          configurarEstilo();
-          var larguraTexto = Math.round(ctx.measureText(txt).width);
-
-          textos.push({
-            x: x,
-            y: y,
-            t: txt,
-            w: larguraTexto,
-            d: linkFinal
-          });
-
-          redesenharTudo();
-          salvarNaURL();
-        }
-      }, 100);
+    function novoTexto(x, y) {
+      var txt = prompt("Digite o texto:");
+      if (txt && txt.replace(/\s/g, '') !== "") {
+        var dest = prompt("Link ou alerta para este texto (ou deixe vazio):");
+        var link = (dest && dest.replace(/\s/g, '') !== "") ? dest : "";
+        estilo();
+        var w = Math.round(ctx.measureText(txt).width);
+        textos.push({ x: x, y: y, t: txt, w: w, d: link });
+        redesenhar();
+        salvarURL();
+      }
     }
 
-    function criarLink(x1, x2, y1, y2) {
+    function novoLink(x1, x2, y1, y2) {
       setTimeout(function() {
-        var acao = prompt("Criar Link/Alerta:\nDigite a mensagem ou URL (ex: https://google.com):");
-        
-        if (acao !== null && acao.trim() !== "") {
-          links.push({
-            x1: x1,
-            x2: x2,
-            y1: y1,
-            y2: y2,
-            d: acao.trim()
-          });
-
-          redesenharTudo();
-          salvarNaURL();
+        var dest = prompt("Digite a mensagem de alerta ou URL:");
+        if (dest && dest.replace(/\s/g, '') !== "") {
+          links.push({ x1: x1, x2: x2, y1: y1, y2: y2, d: dest });
+          redesenhar();
+          salvarURL();
         }
-      }, 100);
+      }, 50);
     }
 
-    function executarAcaoLink(destino) {
-      if (destino.indexOf("http://") === 0 || destino.indexOf("https://") === 0) {
-        window.location.href = destino;
-      } else if (destino.indexOf("www.") === 0) {
-        window.location.href = "https://" + destino;
+    function abrir(d) {
+      if (d.indexOf("http://") === 0 || d.indexOf("https://") === 0) {
+        window.location.href = d;
+      } else if (d.indexOf("www.") === 0) {
+        window.location.href = "https://" + d;
       } else {
-        alert(destino);
+        alert(d);
       }
     }
 
-    function verificarClique(x, y) {
+    function checarClique(x, y) {
       for (var i = 0; i < textos.length; i++) {
-        var item = textos[i];
-        if (item.d !== "" && x >= (item.x - 10) && x <= (item.x + item.w + 10) && y >= (item.y - 25) && y <= (item.y + 15)) {
-          executarAcaoLink(item.d);
+        var tx = textos[i];
+        if (tx.d !== "" && x >= (tx.x - 10) && x <= (tx.x + tx.w + 10) && y >= (tx.y - 25) && y <= (tx.y + 15)) {
+          abrir(tx.d);
           return;
         }
       }
-
-      for (var j = 0; j < links.length; j++) {
-        var link = links[j];
-        if (x >= (link.x1 - 10) && x <= (link.x2 + 10) && y >= (link.y1 - 60) && y <= (link.y2 + 20)) {
-          executarAcaoLink(link.d);
-          return;
-        }
-      }
-    }
-
-    function salvarNaURL() {
-      var strTracos = [];
-      for (var i = 0; i < tracos.length; i++) {
-        strTracos.push(tracos[i].join(','));
-      }
-
-      var strLinks = [];
       for (var j = 0; j < links.length; j++) {
         var l = links[j];
-        strLinks.push(l.x1 + ',' + l.x2 + ',' + l.y1 + ',' + l.y2 + ',' + encodeURIComponent(l.d));
+        if (x >= (l.x1 - 10) && x <= (l.x2 + 10) && y >= (l.y1 - 60) && y <= (l.y2 + 20)) {
+          abrir(l.d);
+          return;
+        }
       }
+    }
 
-      var strTextos = [];
+    function salvarURL() {
+      var sT = [], sL = [], sX = [];
+      for (var i = 0; i < tracos.length; i++) sT.push(tracos[i].join(','));
+      for (var j = 0; j < links.length; j++) {
+        var l = links[j];
+        sL.push(l.x1 + ',' + l.x2 + ',' + l.y1 + ',' + l.y2 + ',' + encodeURIComponent(l.d));
+      }
       for (var k = 0; k < textos.length; k++) {
         var tx = textos[k];
-        strTextos.push(tx.x + ',' + tx.y + ',' + tx.w + ',' + encodeURIComponent(tx.t) + ',' + encodeURIComponent(tx.d));
+        sX.push(tx.x + ',' + tx.y + ',' + tx.w + ',' + encodeURIComponent(tx.t) + ',' + encodeURIComponent(tx.d));
       }
-
-      var hashFinal = "#t=" + strTracos.join(';') + "&l=" + strLinks.join(';') + "&x=" + strTextos.join(';');
-      
-      if (window.history && window.history.replaceState) {
-        window.history.replaceState(null, null, hashFinal);
-      } else {
-        window.location.hash = hashFinal;
-      }
+      window.location.hash = "t=" + sT.join(';') + "&l=" + sL.join(';') + "&x=" + sX.join(';');
     }
 
-    function carregarDaURL() {
-      var hash = window.location.hash;
-      if (!hash || hash.length < 3) return;
-
-      var partes = hash.substring(1).split('&');
+    function carregarURL() {
+      var h = window.location.hash;
+      if (!h || h.length < 3) return;
+      var partes = h.substring(1).split('&');
       for (var i = 0; i < partes.length; i++) {
         var par = partes[i].split('=');
-        
         if (par[0] === 't' && par[1]) {
-          var listaTracos = par[1].split(';');
-          for (var j = 0; j < listaTracos.length; j++) {
-            if (!listaTracos[j]) continue;
-            var coords = listaTracos[j].split(',');
-            var pontos = [];
-            for (var k = 0; k < coords.length; k++) {
-              pontos.push(parseInt(coords[k], 10));
-            }
-            tracos.push(pontos);
+          var lt = par[1].split(';');
+          for (var j = 0; j < lt.length; j++) {
+            if (!lt[j]) continue;
+            var c = lt[j].split(','), pts = [];
+            for (var k = 0; k < c.length; k++) pts.push(parseInt(c[k], 10));
+            tracos.push(pts);
           }
         }
-
         if (par[0] === 'l' && par[1]) {
-          var listaLinks = par[1].split(';');
-          for (var m = 0; m < listaLinks.length; m++) {
-            if (!listaLinks[m]) continue;
-            var dados = listaLinks[m].split(',');
-            if (dados.length >= 5) {
-              links.push({
-                x1: parseInt(dados[0], 10),
-                x2: parseInt(dados[1], 10),
-                y1: parseInt(dados[2], 10),
-                y2: parseInt(dados[3], 10),
-                d: decodeURIComponent(dados[4])
-              });
-            }
+          var ll = par[1].split(';');
+          for (var m = 0; m < ll.length; m++) {
+            if (!ll[m]) continue;
+            var d = ll[m].split(',');
+            if (d.length >= 5) links.push({ x1: parseInt(d[0],10), x2: parseInt(d[1],10), y1: parseInt(d[2],10), y2: parseInt(d[3],10), d: decodeURIComponent(d[4]) });
           }
         }
-
         if (par[0] === 'x' && par[1]) {
-          var listaTextos = par[1].split(';');
-          for (var n = 0; n < listaTextos.length; n++) {
-            if (!listaTextos[n]) continue;
-            var dadosTxt = listaTextos[n].split(',');
-            if (dadosTxt.length >= 5) {
-              textos.push({
-                x: parseInt(dadosTxt[0], 10),
-                y: parseInt(dadosTxt[1], 10),
-                w: parseInt(dadosTxt[2], 10),
-                t: decodeURIComponent(dadosTxt[3]),
-                d: decodeURIComponent(dadosTxt[4])
-              });
-            }
+          var lx = par[1].split(';');
+          for (var n = 0; n < lx.length; n++) {
+            if (!lx[n]) continue;
+            var dx = lx[n].split(',');
+            if (dx.length >= 5) textos.push({ x: parseInt(dx[0],10), y: parseInt(dx[1],10), w: parseInt(dx[2],10), t: decodeURIComponent(dx[3]), d: decodeURIComponent(dx[4]) });
           }
         }
       }
     }
 
-    function redesenharTudo() {
+    function redesenhar() {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      configurarEstilo();
-
-      // 1. Desenha todos os traços
+      estilo();
       for (var i = 0; i < tracos.length; i++) {
         var t = tracos[i];
         if (t.length < 2) continue;
         ctx.beginPath();
         ctx.moveTo(t[0], t[1]);
-        if (t.length === 2) {
-          ctx.lineTo(t[0], t[1]);
-        } else {
-          for (var j = 2; j < t.length; j += 2) {
-            ctx.lineTo(t[j], t[j + 1]);
-          }
-        }
+        if (t.length === 2) ctx.lineTo(t[0], t[1]);
+        else for (var j = 2; j < t.length; j += 2) ctx.lineTo(t[j], t[j + 1]);
         ctx.stroke();
         ctx.closePath();
       }
-
-      // 2. Desenha marcas de sublinhado
-      for (var k = 0; k < links.length; k++) {
-        ctx.save();
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-      // 2. Desenha marcas de sublinhado
       for (var k = 0; k < links.length; k++) {
         ctx.save();
         ctx.lineWidth = 1;
@@ -354,12 +246,9 @@
         ctx.stroke();
         ctx.restore();
       }
-
-      // 3. Desenha os textos (e sublinha se o próprio texto for um link)
       for (var m = 0; m < textos.length; m++) {
         var tx = textos[m];
         ctx.fillText(tx.t, tx.x, tx.y);
-
         if (tx.d !== "") {
           ctx.save();
           ctx.lineWidth = 2;
@@ -372,17 +261,20 @@
       }
     }
 
-    carregarDaURL();
-    ajustarTela();
+    carregarURL();
+    ajustar();
 
-    canvas.addEventListener('touchstart', iniciarDesenho, false);
-    canvas.addEventListener('touchmove', desenhar, false);
-    canvas.addEventListener('touchend', pararDesenho, false);
-
-    canvas.addEventListener('mousedown', iniciarDesenho, false);
-    canvas.addEventListener('mousemove', desenhar, false);
-    canvas.addEventListener('mouseup', pararDesenho, false);
+    window.onresize = ajustar;
+    canvas.onmousedown = inicio;
+    canvas.onmousemove = mover;
+    canvas.onmouseup = fim;
+    canvas.ondblclick = function(e) {
+      var p = pos(e);
+      novoTexto(p.x, p.y);
+    };
+    canvas.ontouchstart = inicio;
+    canvas.ontouchmove = mover;
+    canvas.ontouchend = fim;
   </script>
-
 </body>
 </html>
