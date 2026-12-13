@@ -5,26 +5,72 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Kindle Draw</title>
   <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
+    * { margin: 0; padding: 0; box-sizing: border-box; font-family: sans-serif; }
     html, body { width: 100%; height: 100%; overflow: hidden; background: #fff; }
     canvas { display: block; cursor: crosshair; }
+    #caixa {
+      display: none;
+      position: fixed;
+      top: 20%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 90%;
+      max-width: 340px;
+      background: #fff;
+      border: 3px solid #000;
+      padding: 15px;
+      z-index: 10;
+    }
+    #caixa p { font-weight: bold; margin-bottom: 8px; font-size: 16px; color: #000; }
+    #caixa input {
+      width: 100%;
+      padding: 10px;
+      margin-bottom: 10px;
+      border: 2px solid #000;
+      font-size: 16px;
+      background: #fff;
+      color: #000;
+    }
+    #caixa button {
+      padding: 10px 15px;
+      border: 2px solid #000;
+      background: #000;
+      color: #fff;
+      font-weight: bold;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    #caixa button.sec { background: #fff; color: #000; margin-left: 5px; }
   </style>
 </head>
 <body>
   <canvas id="tela"></canvas>
+
+  <div id="caixa">
+    <p id="tituloCaixa">Novo Texto</p>
+    <input type="text" id="campoTexto" placeholder="Digite o texto...">
+    <input type="text" id="campoLink" placeholder="Link ou alerta (opcional)">
+    <button id="btnSalvar">OK</button>
+    <button id="btnCancelar" class="sec">Cancelar</button>
+  </div>
+
   <script>
     var canvas = document.getElementById('tela');
     var ctx = canvas.getContext('2d');
+    var caixa = document.getElementById('caixa');
+    var tituloCaixa = document.getElementById('tituloCaixa');
+    var campoTexto = document.getElementById('campoTexto');
+    var campoLink = document.getElementById('campoLink');
+
     var desenhando = false;
+    var modoCaixa = "";
+    var tempDados = {};
 
     var iniX = 0, iniY = 0, minX = 0, maxX = 0, minY = 0, maxY = 0;
     var tInicio = 0, tMov = 0, ultX = 0, ultY = 0;
-    var ultToqueT = 0, ultToqueX = 0, ultToqueY = 0;
+    var ultCliqueT = 0, ultCliqueX = 0, ultCliqueY = 0;
 
-    var tracos = [];
-    var tracoAtual = [];
-    var links = [];
-    var textos = [];
+    var tracos = [], tracoAtual = [], links = [], textos = [];
 
     function estilo() {
       ctx.strokeStyle = '#000000';
@@ -50,6 +96,7 @@
     }
 
     function inicio(e) {
+      if (caixa.style.display === 'block') return;
       if (e.type === 'touchstart') e.preventDefault();
       var p = pos(e);
       var agora = new Date().getTime();
@@ -96,22 +143,20 @@
       var dur = agora - tInicio;
       var parado = agora - tMov;
 
-      // Clique / Toque sem arrastar
-      if (larg < 10 && alt < 10 && dur < 500) {
-        redesenhar();
+      // Se foi um clique/toque rápido sem arrastar
+      if (larg < 12 && alt < 12 && dur < 500) {
+        redesenhar(); // Limpa o pontinho do clique
 
-        // Duplo toque (para tela touch do Kindle)
-        if (e.type === 'touchend') {
-          if ((agora - ultToqueT) < 800 && Math.abs(iniX - ultToqueX) < 50 && Math.abs(iniY - ultToqueY) < 50) {
-            ultToqueT = 0;
-            novoTexto(iniX, iniY);
-            return;
-          }
-          ultToqueT = agora;
-          ultToqueX = iniX;
-          ultToqueY = iniY;
+        // Detecta duplo clique (PC) ou duplo toque (Kindle/Celular)
+        if ((agora - ultCliqueT) < 700 && Math.abs(iniX - ultCliqueX) < 40 && Math.abs(iniY - ultCliqueY) < 40) {
+          ultCliqueT = 0;
+          abrirCaixaTexto(iniX, iniY);
+          return;
         }
 
+        ultCliqueT = agora;
+        ultCliqueX = iniX;
+        ultCliqueY = iniY;
         checarClique(iniX, iniY);
         return;
       }
@@ -119,37 +164,57 @@
       tracos.push(tracoAtual);
       salvarURL();
 
-      // Sublinhado segurando 450ms no final antes de soltar
+      // Sublinhado segurando 450ms no final
       if (larg > 70 && alt < 25 && parado >= 450) {
-        novoLink(minX, maxX, minY, maxY);
+        abrirCaixaLink(minX, maxX, minY, maxY);
       }
     }
 
-    function novoTexto(x, y) {
-      var txt = prompt("Digite o texto:");
-      if (txt && txt.replace(/\s/g, '') !== "") {
-        var dest = prompt("Link ou alerta para este texto (ou deixe vazio):");
-        var link = (dest && dest.replace(/\s/g, '') !== "") ? dest : "";
+    function abrirCaixaTexto(x, y) {
+      modoCaixa = "texto";
+      tempDados = { x: x, y: y };
+      tituloCaixa.innerHTML = "Adicionar Texto";
+      campoTexto.style.display = "block";
+      campoTexto.value = "";
+      campoLink.value = "";
+      caixa.style.display = "block";
+      campoTexto.focus();
+    }
+
+    function abrirCaixaLink(x1, x2, y1, y2) {
+      modoCaixa = "link";
+      tempDados = { x1: x1, x2: x2, y1: y1, y2: y2 };
+      tituloCaixa.innerHTML = "Vincular Alerta ou Site";
+      campoTexto.style.display = "none";
+      campoLink.value = "";
+      caixa.style.display = "block";
+      campoLink.focus();
+    }
+
+    document.getElementById('btnSalvar').onclick = function() {
+      var txt = campoTexto.value;
+      var dest = campoLink.value;
+      caixa.style.display = "none";
+
+      if (modoCaixa === "texto" && txt.replace(/\s/g, '') !== "") {
         estilo();
         var w = Math.round(ctx.measureText(txt).width);
-        textos.push({ x: x, y: y, t: txt, w: w, d: link });
+        var linkFinal = (dest.replace(/\s/g, '') !== "") ? dest : "";
+        textos.push({ x: tempDados.x, y: tempDados.y, t: txt, w: w, d: linkFinal });
+        redesenhar();
+        salvarURL();
+      } else if (modoCaixa === "link" && dest.replace(/\s/g, '') !== "") {
+        links.push({ x1: tempDados.x1, x2: tempDados.x2, y1: tempDados.y1, y2: tempDados.y2, d: dest });
         redesenhar();
         salvarURL();
       }
-    }
+    };
 
-    function novoLink(x1, x2, y1, y2) {
-      setTimeout(function() {
-        var dest = prompt("Digite a mensagem de alerta ou URL:");
-        if (dest && dest.replace(/\s/g, '') !== "") {
-          links.push({ x1: x1, x2: x2, y1: y1, y2: y2, d: dest });
-          redesenhar();
-          salvarURL();
-        }
-      }, 50);
-    }
+    document.getElementById('btnCancelar').onclick = function() {
+      caixa.style.display = "none";
+    };
 
-    function abrir(d) {
+    function executarAcao(d) {
       if (d.indexOf("http://") === 0 || d.indexOf("https://") === 0) {
         window.location.href = d;
       } else if (d.indexOf("www.") === 0) {
@@ -163,14 +228,14 @@
       for (var i = 0; i < textos.length; i++) {
         var tx = textos[i];
         if (tx.d !== "" && x >= (tx.x - 10) && x <= (tx.x + tx.w + 10) && y >= (tx.y - 25) && y <= (tx.y + 15)) {
-          abrir(tx.d);
+          executarAcao(tx.d);
           return;
         }
       }
       for (var j = 0; j < links.length; j++) {
         var l = links[j];
         if (x >= (l.x1 - 10) && x <= (l.x2 + 10) && y >= (l.y1 - 60) && y <= (l.y2 + 20)) {
-          abrir(l.d);
+          executarAcao(l.d);
           return;
         }
       }
@@ -246,6 +311,15 @@
         ctx.stroke();
         ctx.restore();
       }
+      for (var k = 0; k < links.length; k++) {
+        ctx.save();
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(links[k].x1, links[k].y2 + 5);
+        ctx.lineTo(links[k].x2, links[k].y2 + 5);
+        ctx.stroke();
+        ctx.restore();
+      }
       for (var m = 0; m < textos.length; m++) {
         var tx = textos[m];
         ctx.fillText(tx.t, tx.x, tx.y);
@@ -268,10 +342,6 @@
     canvas.onmousedown = inicio;
     canvas.onmousemove = mover;
     canvas.onmouseup = fim;
-    canvas.ondblclick = function(e) {
-      var p = pos(e);
-      novoTexto(p.x, p.y);
-    };
     canvas.ontouchstart = inicio;
     canvas.ontouchmove = mover;
     canvas.ontouchend = fim;
